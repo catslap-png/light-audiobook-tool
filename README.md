@@ -5,6 +5,8 @@ A LightOS tool for listening to your own audiobooks on a Light Phone III. It's a
 - `tool/` is the Audiobooks tool.
 - `audiobooks/server/` is the small book server that the phone downloads books from.
 
+## What it does
+
 - Remembers your exact spot in every book, saving every few seconds while playing and whenever playback pauses (in the tool, from the lock screen, or when headphones disconnect). Each book keeps its own spot.
 - Chapters: PREV CHAPTER goes to the start of this chapter, or to the previous chapter if you're in its first 3 seconds. NEXT CHAPTER and a chapter list are there too. Chapters come from the markers inside an .m4b file, or one file = one chapter.
 - -30s and +30s buttons. In books made of several files, skipping crosses into the previous or next file.
