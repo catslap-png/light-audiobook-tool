@@ -3,13 +3,14 @@ package com.personal.audiobooks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal sealed interface DownloadState {
-    data class Running(val bytes: Long, val total: Long) : DownloadState
+    data class Running(val bytes: Long, val total: Long, val reconnecting: Boolean = false) : DownloadState
     data class Failed(val message: String) : DownloadState
 }
 
@@ -39,19 +40,35 @@ internal object Downloads {
                 val key = settings.serverKey()
                 var doneBefore = 0L
                 book.files.forEachIndexed { index, file ->
-                    ServerClient.downloadFile(
-                        url = url,
-                        key = key,
-                        bookId = book.id,
-                        index = index,
-                        target = library.audioFile(book, index),
-                        expectedBytes = file.bytes,
-                        onProgress = { bytes ->
-                            _states.update {
-                                it + (book.id to DownloadState.Running(doneBefore + bytes, book.totalBytes))
+                    var failures = 0
+                    while (true) {
+                        try {
+                            ServerClient.downloadFile(
+                                url = url,
+                                key = key,
+                                bookId = book.id,
+                                index = index,
+                                target = library.audioFile(book, index),
+                                expectedBytes = file.bytes,
+                                onProgress = { bytes ->
+                                    _states.update {
+                                        it + (book.id to DownloadState.Running(doneBefore + bytes, book.totalBytes))
+                                    }
+                                },
+                            )
+                            break
+                        } catch (e: ServerException) {
+                            // a dropped connection: wait, then carry on from where it stopped
+                            failures++
+                            if (!e.retryable || failures > MAX_RETRIES) throw e
+                            _states.update { states ->
+                                val running = states[book.id] as? DownloadState.Running
+                                val bytes = running?.bytes ?: doneBefore
+                                states + (book.id to DownloadState.Running(bytes, book.totalBytes, reconnecting = true))
                             }
-                        },
-                    )
+                            delay(retryDelayMs(failures))
+                        }
+                    }
                     doneBefore += file.bytes
                 }
                 library.markComplete(book)
@@ -65,6 +82,17 @@ internal object Downloads {
                 }
             }
         }
+    }
+
+    /** Tries this many times in a row before giving up and showing the error. */
+    private const val MAX_RETRIES = 30
+
+    /** 5 s, 10 s, 20 s, then once a minute. */
+    private fun retryDelayMs(failures: Int): Long = when (failures) {
+        1 -> 5_000L
+        2 -> 10_000L
+        3 -> 20_000L
+        else -> 60_000L
     }
 
     fun clearFailure(bookId: String) {

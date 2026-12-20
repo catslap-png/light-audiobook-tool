@@ -126,7 +126,8 @@ class GetBooksScreen(sealedActivity: SealedLightActivity) :
                                 onPhone -> "On the phone"
                                 download is DownloadState.Running -> {
                                     val percent = if (download.total > 0) download.bytes * 100 / download.total else 0
-                                    "Downloading… $percent%"
+                                    if (download.reconnecting) "Connection dropped, reconnecting… $percent%"
+                                    else "Downloading… $percent%"
                                 }
                                 download is DownloadState.Failed -> "${download.message} Tap to try again."
                                 else -> bookSummary(book) + " · Tap to download"

@@ -8,7 +8,8 @@ import java.net.URI
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
-internal class ServerException(message: String) : Exception(message)
+/** [retryable] = a dropped or flaky connection, worth trying again on its own. */
+internal class ServerException(message: String, val retryable: Boolean = false) : Exception(message)
 
 /**
  * Talks to book_server.py on your own server. Blocking calls: run them on
@@ -102,13 +103,15 @@ internal object ServerClient {
             } catch (e: ServerException) {
                 throw e
             } catch (e: Exception) {
-                throw ServerException(friendly(e))
+                val noSpace = e.message.orEmpty().contains("ENOSPC") || e.message.orEmpty().contains("No space")
+                if (noSpace) throw ServerException("The phone is out of space.")
+                throw ServerException(friendly(e), retryable = true)
             } finally {
                 connection.disconnect()
             }
         }
         if (expectedBytes > 0 && partial.length() != expectedBytes) {
-            throw ServerException("Download was cut off. Tap the book to try again.")
+            throw ServerException("Download was cut off. Tap the book to try again.", retryable = true)
         }
         if (target.exists()) target.delete()
         if (!partial.renameTo(target)) throw ServerException("Couldn't save the file on the phone.")
@@ -158,7 +161,7 @@ internal object ServerClient {
                 connection.disconnect()
                 throw ServerException("The server didn't know that address. Check the port is 8443.")
             }
-            else -> throw ServerException("The server replied $code.")
+            else -> throw ServerException("The server replied $code.", retryable = code >= 500)
         }
     }
 
